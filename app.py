@@ -1,0 +1,134 @@
+import json
+import os
+from groq import Groq
+import streamlit as st
+
+st.set_page_config(page_title="EcoChat AI", page_icon="🌍", layout="centered")
+st.title("🌍 EcoChat: AI Carbon Credit Game")
+st.caption("Powered by real AI — chat naturally, survive the interrogation, and earn simulated carbon credits!")
+
+# Load past user reviews so EcoBot learns from feedback
+past_feedback = ""
+if os.path.exists("user_reviews.txt"):
+    with open("user_reviews.txt", "r", encoding="utf-8") as f:
+        reviews = f.readlines()[-5:]
+        if reviews:
+            past_feedback = "\nPAST USER SUGGESTIONS TO APPLY:\n" + "".join(reviews)
+
+with st.sidebar:
+    api_key = st.text_input("🔑 Paste Groq API Key (gsk_...)", type="password").strip()
+    st.divider()
+    st.header("📊 Live Stats")
+
+    if "points" not in st.session_state:
+        st.session_state.points = 50
+        st.session_state.co2 = 0
+        st.session_state.user_name = "Player"
+
+    st.metric("Eco-Points", f"{st.session_state.points} pts")
+    st.metric("Est. Annual CO2", f"{st.session_state.co2} kg")
+
+    if st.button("🔄 Restart Game"):
+        st.session_state.clear()
+        st.rerun()
+
+if not api_key:
+    st.info("👈 Paste your free Groq API key (starting with `gsk_`) in the sidebar to wake up EcoBot!")
+    st.stop()
+
+client = Groq(api_key=api_key)
+
+SYSTEM_PROMPT = f"""
+You are EcoBot, a witty, playful, WhatsApp-style AI interrogator for a carbon credit game.
+You are a REAL conversational AI—react naturally to whatever the user types, roast high-emission habits playfully, and hype up green habits.
+{past_feedback}
+
+You MUST always respond in valid JSON with these exact 4 keys:
+{{
+  "ai_message": "your WhatsApp-style reply with emojis and markdown formatting",
+  "points_change": 0,
+  "co2_added_kg": 0,
+  "stage": "chatting"
+}}
+
+Rules:
+1. Ask ONLY ONE question per turn. Keep messages punchy and fun.
+2. Conversation Flow:
+   - Turn 1: User gives their name. Greet them by name, tell them they start with 50 points, and ask their age + if their lungs are healthy. (points_change = 0, stage = "chatting").
+   - Turn 2: React playfully to their age/lungs (points_change MUST be 0). Ask what vehicle or transport they use daily. (stage = "chatting").
+   - Turn 3: React to transport (-5 to -15 pts & +800 to +2500 kg CO2 for petrol cars/bikes; +10 to +15 pts for metro/bus/EV/walking). Ask about their AC and electricity habits. (stage = "chatting").
+   - Turn 4: React to electricity (-5 to -10 pts & +900 to +1800 kg CO2 for heavy AC; +10 pts for low usage). Ask about their diet (veg/plant-based vs heavy meat/dairy). (stage = "chatting").
+   - Turn 5: React to diet (-5 pts & +600 kg CO2 for heavy meat; +10 pts & +100 kg CO2 for veg). Ask about their fast-fashion / online shopping habits (briefly mention factories & delivery trucks emit CO2!). (stage = "chatting").
+   - Turn 6: React to shopping (-5 pts & +400 kg CO2 for frequent orders; +5 pts for mindful buying). Ask about their screen time / streaming & e-waste habits (data centers & gadget mining emit CO2!). (stage = "chatting").
+   - Turn 7: React to screen time/e-waste (+/- 5 pts, 150-400 kg CO2). Set stage = "asking_suggestions". In `ai_message`, show their Carbon & Impact Report:
+       * Earth Impact (how many mature trees are needed to absorb their CO2, where 1 tree = 21 kg/year).
+       * Carbon Credit Earnings (in ₹ INR, assuming ~₹1,000 per 1,000 kg CO2 saved).
+       * Then ask enthusiastically: "Want me to drop some super-creative, personalized suggestions to help you shrink this CO2 and save the world? 🌍✨ (Reply **Yes** or **No**)"
+   - Turn 8 (User answers Yes or No to suggestions):
+       * Set stage = "asking_review".
+       * If YES: Deliver 5–6 super creative, punchy, action-oriented bullet points ("You should do this...") tailored to their exact answers, using fun metaphors and emojis!
+       * If NO: Tease them playfully ("Too cool for eco-tips? Respect! 😄").
+       * In BOTH cases, end the message by asking for the Eco-Scale review: "Before you go save the planet, rate our chat from 1 (Smoky Diesel Truck 🚛) to 5 (Fresh Himalayan Breeze 🏔️) and tell me one feature I should add next!"
+   - Turn 9 (after user gives their review): Thank them warmly, tell them their feedback is saved for future players, award +10 bonus Eco-Points (`points_change = 10`), and set `stage = "completed"`.
+"""
+
+if "messages" not in st.session_state:
+    st.session_state.messages = [{
+        "role": "assistant",
+        "content": "Hey there! 🌱 Before we save the planet, what is your name?",
+    }]
+    st.session_state.api_messages = [{"role": "system", "content": SYSTEM_PROMPT}]
+    st.session_state.stage = "chatting"
+
+for msg in st.session_state.messages:
+    with st.chat_message(msg["role"]):
+        st.markdown(msg["content"])
+
+if user_input := st.chat_input("Reply like you're on WhatsApp..."):
+    if len(st.session_state.messages) == 1:
+        st.session_state.user_name = user_input.strip().title()
+
+    if st.session_state.stage == "asking_review":
+        with open("user_reviews.txt", "a", encoding="utf-8") as f:
+            f.write(f"User: {st.session_state.user_name} | Score: {st.session_state.points} | Review: {user_input}\n")
+
+    st.session_state.messages.append({"role": "user", "content": user_input})
+    st.session_state.api_messages.append({"role": "user", "content": user_input})
+
+    with st.chat_message("user"):
+        st.markdown(user_input)
+
+    try:
+        completion = client.chat.completions.create(
+            model="openai/gpt-oss-120b",
+            messages=st.session_state.api_messages,
+            response_format={"type": "json_object"},
+            temperature=0.7,
+        )
+
+        turn_data = json.loads(completion.choices[0].message.content)
+        ai_reply = turn_data.get("ai_message", "Tell me more! 🌱")
+        pts = int(turn_data.get("points_change", 0))
+        co2 = int(turn_data.get("co2_added_kg", 0))
+        st.session_state.stage = turn_data.get("stage", "chatting")
+
+        st.session_state.points += pts
+        st.session_state.co2 += co2
+
+        if pts > 0:
+            ai_reply += f"\n\n*(+{pts} Eco-Points! 🎉)*"
+        elif pts < 0:
+            ai_reply += f"\n\n*({pts} Eco-Points! 😬)*"
+
+        st.session_state.api_messages.append({"role": "assistant", "content": ai_reply})
+        st.session_state.messages.append({"role": "assistant", "content": ai_reply})
+
+        if st.session_state.stage == "completed":
+            st.balloons()
+
+        st.rerun()
+
+    except Exception as e:
+        st.session_state.messages.pop()
+        st.session_state.api_messages.pop()
+        st.error(f"Error: {e}")
