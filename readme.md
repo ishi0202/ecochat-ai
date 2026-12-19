@@ -9,3 +9,4 @@ EcoChat AI is a gamified, WhatsApp-style conversational web app that calculates 
 * **Live Gamification:** Tracks Eco-Points and annual CO2 emissions in real time.
 * **Carbon Credit Goal Challenge:** Set your target carbon credit earnings and get a personalized 30-day action plan to unlock them.
 * **Feedback-Driven Loop:** Collects Eco-Scale user reviews to continuously improve future chats.
+https://ecochat-ai-5vhu74tgbkndqubblbfghe.streamlit.app
