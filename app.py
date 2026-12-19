@@ -1,6 +1,6 @@
 import json
 import os
-from groq import Groq
+import subprocess
 import streamlit as st
 
 st.set_page_config(page_title="EcoChat AI", page_icon="🌍", layout="centered")
