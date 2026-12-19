@@ -46,7 +46,7 @@ if not api_key:
     st.stop()
 
 def ask_groq_ai(messages, key):
-    url = "https://groq.com"
+    url = "https://api.groq.com/openai/v1/chat/completions"
     payload = {
         "model": "openai/gpt-oss-120b",
         "messages": messages,
