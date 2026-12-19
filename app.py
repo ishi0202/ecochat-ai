@@ -1,66 +1,71 @@
 import json
 import os
-import subprocess
-import sys
-
-try:
-  from groq import Groq
-except ModuleNotFoundError:
-  subprocess.check_call([sys.executable, "-m", "pip", "install", "groq"])
-  from groq import Groq
-
+import urllib.error
+import urllib.request
 import streamlit as st
 
 st.set_page_config(page_title="EcoChat AI", page_icon="🌍", layout="centered")
 st.title("🌍 EcoChat: AI Carbon Credit Game")
-st.caption(
-    "Powered by real AI — chat naturally, survive the interrogation, and earn"
-    " simulated carbon credits!"
-)
+st.caption("Powered by real AI — chat naturally, survive the interrogation, and earn simulated carbon credits!")
 
 past_feedback = ""
 if os.path.exists("user_reviews.txt"):
-  with open("user_reviews.txt", "r", encoding="utf-8") as f:
-    reviews = f.readlines()[-5:]
-    if reviews:
-      past_feedback = "\nPAST USER SUGGESTIONS TO APPLY:\n" + "".join(reviews)
+    with open("user_reviews.txt", "r", encoding="utf-8") as f:
+        reviews = f.readlines()[-5:]
+        if reviews:
+            past_feedback = "\nPAST USER SUGGESTIONS TO APPLY:\n" + "".join(reviews)
 
 # Read saved key from Streamlit Secrets
 api_key = ""
 try:
-  api_key = st.secrets["GROQ_API_KEY"].strip()
+    api_key = st.secrets["GROQ_API_KEY"].strip()
 except Exception:
-  pass
+    pass
 
 with st.sidebar:
-  if not api_key:
-    api_key = st.text_input(
-        "🔑 Paste Groq API Key (gsk_...)", type="password"
-    ).strip()
-    st.divider()
+    if not api_key:
+        api_key = st.text_input("🔑 Paste Groq API Key (gsk_...)", type="password").strip()
+        st.divider()
 
-  st.header("📊 Live Stats")
+    st.header("📊 Live Stats")
 
-  if "points" not in st.session_state:
-    st.session_state.points = 50
-    st.session_state.co2 = 0
-    st.session_state.user_name = "Player"
+    if "points" not in st.session_state:
+        st.session_state.points = 50
+        st.session_state.co2 = 0
+        st.session_state.user_name = "Player"
 
-  st.metric("Eco-Points", f"{st.session_state.points} pts")
-  st.metric("Est. Annual CO2", f"{st.session_state.co2} kg")
+    st.metric("Eco-Points", f"{st.session_state.points} pts")
+    st.metric("Est. Annual CO2", f"{st.session_state.co2} kg")
 
-  if st.button("🔄 Restart Game"):
-    st.session_state.clear()
-    st.rerun()
+    if st.button("🔄 Restart Game"):
+        st.session_state.clear()
+        st.rerun()
 
 if not api_key:
-  st.info(
-      "👈 Paste your free Groq API key (starting with `gsk_`) in the sidebar to"
-      " wake up EcoBot!"
-  )
-  st.stop()
+    st.info("👈 Paste your free Groq API key (starting with `gsk_`) in the sidebar to wake up EcoBot!")
+    st.stop()
 
-client = Groq(api_key=api_key)
+def ask_groq_ai(messages, key):
+    url = "https://groq.com"
+    payload = {
+        "model": "openai/gpt-oss-120b",
+        "messages": messages,
+        "response_format": {"type": "json_object"},
+        "temperature": 0.7,
+    }
+    req = urllib.request.Request(
+        url,
+        data=json.dumps(payload).encode("utf-8"),
+        headers={
+            "Authorization": f"Bearer {key}",
+            "Content-Type": "application/json",
+            "User-Agent": "EcoChat-App/1.0",
+        },
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        result = json.loads(resp.read().decode("utf-8"))
+        return result["choices"][0]["message"]["content"]
 
 SYSTEM_PROMPT = f"""
 You are EcoBot, a witty, playful, WhatsApp-style AI interrogator for a carbon credit game.
@@ -101,69 +106,61 @@ Rules:
 """
 
 if "messages" not in st.session_state:
-  st.session_state.messages = [{
-      "role": "assistant",
-      "content": (
-          "Hey there! 🌱 Before we save the planet, what is your name?"
-      ),
-  }]
-  st.session_state.api_messages = [{"role": "system", "content": SYSTEM_PROMPT}]
-  st.session_state.stage = "chatting"
+    st.session_state.messages = [{
+        "role": "assistant",
+        "content": "Hey there! 🌱 Before we save the planet, what is your name?",
+    }]
+    st.session_state.api_messages = [{"role": "system", "content": SYSTEM_PROMPT}]
+    st.session_state.stage = "chatting"
 
 for msg in st.session_state.messages:
-  with st.chat_message(msg["role"]):
-    st.markdown(msg["content"])
+    with st.chat_message(msg["role"]):
+        st.markdown(msg["content"])
 
 if user_input := st.chat_input("Reply like you're on WhatsApp..."):
-  if len(st.session_state.messages) == 1:
-    st.session_state.user_name = user_input.strip().title()
+    if len(st.session_state.messages) == 1:
+        st.session_state.user_name = user_input.strip().title()
 
-  if st.session_state.stage == "asking_review":
-    with open("user_reviews.txt", "a", encoding="utf-8") as f:
-      f.write(
-          f"User: {st.session_state.user_name} | Score:"
-          f" {st.session_state.points} | Review: {user_input}\n"
-      )
+    if st.session_state.stage == "asking_review":
+        with open("user_reviews.txt", "a", encoding="utf-8") as f:
+            f.write(f"User: {st.session_state.user_name} | Score: {st.session_state.points} | Review: {user_input}\n")
 
-  st.session_state.messages.append({"role": "user", "content": user_input})
-  st.session_state.api_messages.append({"role": "user", "content": user_input})
+    st.session_state.messages.append({"role": "user", "content": user_input})
+    st.session_state.api_messages.append({"role": "user", "content": user_input})
 
-  with st.chat_message("user"):
-    st.markdown(user_input)
+    with st.chat_message("user"):
+        st.markdown(user_input)
 
-  try:
-    completion = client.chat.completions.create(
-        model="openai/gpt-oss-120b",
-        messages=st.session_state.api_messages,
-        response_format={"type": "json_object"},
-        temperature=0.7,
-    )
+    try:
+        raw_reply = ask_groq_ai(st.session_state.api_messages, api_key)
+        turn_data = json.loads(raw_reply)
+        ai_reply = turn_data.get("ai_message", "Tell me more! 🌱")
+        pts = int(turn_data.get("points_change", 0))
+        co2 = int(turn_data.get("co2_added_kg", 0))
+        st.session_state.stage = turn_data.get("stage", "chatting")
 
-    turn_data = json.loads(completion.choices[0].message.content)
-    ai_reply = turn_data.get("ai_message", "Tell me more! 🌱")
-    pts = int(turn_data.get("points_change", 0))
-    co2 = int(turn_data.get("co2_added_kg", 0))
-    st.session_state.stage = turn_data.get("stage", "chatting")
+        st.session_state.points += pts
+        st.session_state.co2 += co2
 
-    st.session_state.points += pts
-    st.session_state.co2 += co2
+        if pts > 0:
+            ai_reply += f"\n\n*(+{pts} Eco-Points! 🎉)*"
+        elif pts < 0:
+            ai_reply += f"\n\n*({pts} Eco-Points! 😬)*"
 
-    if pts > 0:
-      ai_reply += f"\n\n*(+{pts} Eco-Points! 🎉)*"
-    elif pts < 0:
-      ai_reply += f"\n\n*({pts} Eco-Points! 😬)*"
+        st.session_state.api_messages.append({"role": "assistant", "content": ai_reply})
+        st.session_state.messages.append({"role": "assistant", "content": ai_reply})
 
-    st.session_state.api_messages.append(
-        {"role": "assistant", "content": ai_reply}
-    )
-    st.session_state.messages.append({"role": "assistant", "content": ai_reply})
+        if st.session_state.stage == "completed":
+            st.balloons()
 
-    if st.session_state.stage == "completed":
-      st.balloons()
+        st.rerun()
 
-    st.rerun()
-
-  except Exception as e:
-    st.session_state.messages.pop()
-    st.session_state.api_messages.pop()
-    st.error(f"Error: {e}")
+    except urllib.error.HTTPError as e:
+        st.session_state.messages.pop()
+        st.session_state.api_messages.pop()
+        err_body = e.read().decode("utf-8", errors="ignore")
+        st.error(f"Groq API Error ({e.code}): {err_body}")
+    except Exception as e:
+        st.session_state.messages.pop()
+        st.session_state.api_messages.pop()
+        st.error(f"Error: {e}")
